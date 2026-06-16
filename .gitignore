@@ -18,6 +18,9 @@ checkpoints/
 
 # hasil preprocessing dan model training
 results/
+furqon/
+indra/
+ucup/
 
 # Virtual Environments
 venv/
@@ -31,3 +34,5 @@ ENV/
 .DS_Store
 Thumbs.db
 
+#sampah
+GEMINI.md

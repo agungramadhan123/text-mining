@@ -48,14 +48,14 @@ VAL_RATIO          = 0.10
 INDOBERT_MODEL     = 'indobenchmark/indobert-base-p1'
 INDOBERT_MAX_LEN   = 256
 INDOBERT_BATCH     = 16
-INDOBERT_EPOCHS    = 100
+INDOBERT_EPOCHS    = 3
 INDOBERT_LR        = 2e-5
-INDOBERT_PATIENCE  = 5
+INDOBERT_PATIENCE  = 3
 
 BASE_DIR     = Path(__file__).parent
 RESULTS_DIR  = BASE_DIR / 'results'
 CKPT_DIR     = BASE_DIR / 'checkpoints'
-INPUT_PATH   = RESULTS_DIR / 'preprocessed_data.csv'
+INPUT_PATH   = RESULTS_DIR / 'final_preprocessed_dataset.csv'
 RESULTS_DIR.mkdir(exist_ok=True)
 CKPT_DIR.mkdir(exist_ok=True)
 
@@ -69,17 +69,37 @@ def clean_signatures_for_bert(text):
     if not isinstance(text, str):
         return ""
     
-    # 1. Hapus prefix editorial di awal berita (misal: "Jakarta, detikcom - ", "KOMPAS.com - ", "TEMPO.CO, Jakarta - ")
+    # 1. Hapus prefix editorial di awal berita
     text = re.sub(r'(?i)^\s*([a-z\s\.\,\-]+,\s*)?(detikcom|kompas\.com|tempo\.co|republika|cnbc)\s*[-–—:]\s*', '', text)
     
-    # 2. Hapus brand names/variasinya di seluruh teks agar tidak jadi shortcut learning
+    # ---------------- BAGIAN BARU YANG DITAMBAHKAN ----------------
+    # 2. Hapus frasa boilerplate/UI website yang bocor (Data Leakage)
+    boilerplate_patterns = [
+        r'(?i)pilihan editor',
+        r'(?i)klik untuk melanjutkan membaca',
+        r'(?i)scroll untuk melanjutkan membaca',
+        r'(?i)lanjutkan membaca',
+        r'(?i)baca juga.*?(?=\n|\.|$)',
+        r'(?i)dapatkan update berita pilihan.*?(?=\n|\.|$)',
+        r'(?i)\([a-z]+/[a-z]+\)', # inisial reporter detik e.g. (dtk/dtk)
+        r'(?i)gambas:video',
+        r'(?i)simak selengkapnya',
+        r'(?i)simak video berikut',
+    ]
+    for pattern in boilerplate_patterns:
+        text = re.sub(pattern, ' ', text)
+        
+    # 3. Hapus kata tunggal pemicu bocor (UI buttons)
+    text = re.sub(r'(?i)\b(iklan|scroll|klik|gambas|melanjutkan)\b', ' ', text)
+    # --------------------------------------------------------------
+
+    # 4. Hapus brand names/variasinya di seluruh teks
     text = re.sub(r'(?i)\b(detikcom|kompas\.com|tempo\.co|detikfinance|detiknews|detiksport|detikhot|detik)\b', '', text)
     text = re.sub(r'(?i)\b(kompascom|kompas|tempo)\b', '', text)
     
-    # 3. Bersihkan spasi ganda
+    # 5. Bersihkan spasi ganda
     text = re.sub(r'\s+', ' ', text).strip()
     return text
-
 
 # ---------------------------------------------------------------------------
 # Dataset
@@ -244,15 +264,20 @@ def main():
 
     df = pd.read_csv(INPUT_PATH)
     print(f'  Data dimuat: {len(df):,} baris')
+    
+    # Hapus data duplikat berdasarkan hasil preprocessing (text_clean)
+    df = df.drop_duplicates(subset=['text_clean']).reset_index(drop=True)
+    print(f'  Data setelah hapus duplikat: {len(df):,} baris')
 
     # IndoBERT menggunakan teks alami yang dibersihkan dari brand signatures,
     # tetapi mempertahankan tanda baca, stopwords, huruf kapital, dan bentuk kata alami (tidak di-stem)
     # agar struktur bahasa tetap utuh untuk model Transformer.
-    raw_bert_input = (
-        df['Judul'].fillna('') + ' [SEP] ' +
-        df['Content'].fillna('').str[:500]
-    )
-    df['bert_input'] = raw_bert_input.apply(clean_signatures_for_bert)
+    
+    # Bersihkan Judul dan Content secara terpisah agar regex anchor (^) bekerja dengan baik di awal kalimat
+    cleaned_judul = df['Judul'].fillna('').apply(clean_signatures_for_bert)
+    cleaned_content = df['Content'].fillna('').apply(clean_signatures_for_bert)
+    
+    df['bert_input'] = cleaned_judul + ' [SEP] ' + cleaned_content.str[:500]
 
     le     = LabelEncoder()
     y_bert = le.fit_transform(df['source'])

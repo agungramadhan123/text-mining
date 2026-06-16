@@ -52,7 +52,7 @@ SVD_COMPONENTS     = 300
 
 BASE_DIR     = Path(__file__).parent
 RESULTS_DIR  = BASE_DIR / 'results'
-INPUT_PATH   = RESULTS_DIR / 'preprocessed_data.csv'
+INPUT_PATH   = RESULTS_DIR / 'final_preprocessed_dataset.csv'
 RESULTS_DIR.mkdir(exist_ok=True)
 
 # Warna visualisasi
